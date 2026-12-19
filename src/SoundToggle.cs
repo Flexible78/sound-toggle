@@ -177,7 +177,8 @@ namespace SoundToggleWin11 {
 }
 namespace SoundToggleWin11 {
  public class Settings {
-  public string Mode {get;set;} public string HeadphonesId {get;set;} public string HeadphonesName {get;set;} public string SpeakersId {get;set;} public string SpeakersName {get;set;}
+  public string Mode {get;set;} public string HeadphonesId {get;set;} public string HeadphonesName {get;set;} public string SpeakersId {get;set;} public string SpeakersName {get;set;} public int LastRoute {get;set;}
+ public Settings(){LastRoute=-1;}
  }
  public sealed class Output { public string Id;public string Name;public override string ToString(){return Name;} }
  public static class Program {
@@ -230,7 +231,7 @@ namespace SoundToggleWin11 {
    var onboard=new System.Collections.Generic.List<Output>();foreach(var d in devices)if(d.Name.IndexOf("C-Media",System.StringComparison.OrdinalIgnoreCase)>=0)onboard.Add(d);
    using(var hardware=Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_0B05&PID_6210&MI_00")){if(hardware==null||onboard.Count!=1)return null;}
    var h=Panel();if(CMediaRouting.Option(h,0)!="Speaker / Headset / Headphone (External)"||CMediaRouting.Option(h,1)!="Speaker (Built-in)")throw new System.InvalidOperationException("This C-Media driver has different controls; automatic physical routing is not supported.");
-   var s=new Settings{Mode="CmediaJack",HeadphonesId=onboard[0].Id,SpeakersId=onboard[0].Id,HeadphonesName="3.5 mm earphones",SpeakersName="Built-in speakers"};Save(s);Log("Detected this PC's onboard C-Media routing; saved local configuration.");return s;
+   var s=new Settings{Mode="CmediaJack",HeadphonesId=onboard[0].Id,SpeakersId=onboard[0].Id,HeadphonesName="3.5 mm earphones",SpeakersName="Built-in speakers",LastRoute=CMediaRouting.Selected(h,1000)};Save(s);Log("Detected this PC's onboard C-Media routing; saved local configuration.");return s;
   }
   static Settings Setup(System.Collections.Generic.List<Output> devices){
    if(noUI)throw new System.InvalidOperationException("This PC needs device selection. Run SoundToggle.exe -Setup without -NoUI.");var physical=new System.Collections.Generic.List<Output>();foreach(var d in devices)if(Physical(d))physical.Add(d);if(physical.Count<2)throw new System.InvalidOperationException("Two separate playback outputs are required for USB/Bluetooth switching. Shared 3.5 mm jack routing is supported automatically only on the detected ASUS C-Media hardware, not universally on every PC.");
@@ -256,7 +257,7 @@ namespace SoundToggleWin11 {
     var devices=Outputs();if(Has(args,"-List")){foreach(var d in devices)Log(d.Name+" | "+d.Id);return 0;}bool speakers=Has(args,"-Speakers"),earphones=Has(args,"-Earphones");if(speakers&&earphones)throw new System.ArgumentException("Use either -Speakers or -Earphones.");
     Settings pair=Load(devices);if(Has(args,"-Setup")){Setup(devices);return 0;}if(pair==null)pair=Auto(devices)??Setup(devices);if(pair==null)return 0;
     string current=Audio.DefaultId(EDataFlow.Render);Output target;string label;
-    if(pair.Mode=="CmediaJack"){target=Find(devices,pair.SpeakersId);if(target==null)throw new System.InvalidOperationException("The saved onboard output is unavailable. Configure this PC again.");int route=speakers?1:earphones?0:(CMediaRouting.Selected(Panel(),1000)==1?0:1);Route(route);label=route==1?"Built-in speakers":"3.5 mm earphones";}
+    if(pair.Mode=="CmediaJack"){target=Find(devices,pair.SpeakersId);if(target==null)throw new System.InvalidOperationException("The saved onboard output is unavailable. Configure this PC again.");int currentRoute=pair.LastRoute;if(currentRoute!=0&&currentRoute!=1){try{currentRoute=CMediaRouting.Selected(Panel(),1000);}catch{currentRoute=0;}if(currentRoute!=0&&currentRoute!=1)currentRoute=0;}int route=speakers?1:earphones?0:(currentRoute==1?0:1);Route(route);pair.LastRoute=route;Save(pair);label=route==1?"Built-in speakers":"3.5 mm earphones";}
     else {string id=speakers?pair.SpeakersId:earphones?pair.HeadphonesId:(current==pair.HeadphonesId?pair.SpeakersId:pair.HeadphonesId);target=Find(devices,id);if(target==null)throw new System.InvalidOperationException("The selected output is disconnected or disabled. No unrelated output was selected.");if(id==pair.SpeakersId&&target.Name.IndexOf("C-Media",System.StringComparison.OrdinalIgnoreCase)>=0){using(var hardware=Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\USB\\VID_0B05&PID_6210&MI_00")){if(hardware!=null)Route(1);}}label=target.Name;}
     Audio.SetDefaultAll(target.Id);VerifyPlayback(target,pair.Mode=="CmediaJack");
     if(pair.Mode=="CmediaJack"){int expected=label=="Built-in speakers"?1:0;if(CMediaRouting.Selected(Panel(),1000)!=expected)throw new System.InvalidOperationException("Physical playback route changed during verification.");}
